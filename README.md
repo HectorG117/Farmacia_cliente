@@ -181,6 +181,17 @@ npm run build  # compilación de producción
 npm audit      # revisión de vulnerabilidades conocidas en dependencias
 ```
 
+Las pruebas HTTP de contrato requieren una API Farmacia compatible. Configura
+`FARMACIA_API_URL` con una instancia local o de pruebas (nunca producción) y ejecútalas así:
+
+```powershell
+$env:FARMACIA_API_URL = "http://127.0.0.1:8000/api/v1/client/"
+npm run test:integration
+```
+
+Son pruebas de solo lectura: comprueban catálogo, información, médicos, detalle inexistente y que
+el perfil rechace peticiones sin token. Si no se configura la URL, se omiten.
+
 ## Despliegue
 
 El cliente puede desplegarse en Vercel. [vercel.json](./vercel.json) reescribe las rutas de la SPA a
