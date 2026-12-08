@@ -1,14 +1,17 @@
-# Farmacia Vital · Cliente público (Actividades 5.3 y 5.7)
+# Farmacia Vital · Cliente
 
-Aplicación **React + Vite** independiente para el **cliente final / público general**.
-Consume los endpoints públicos del Área del Cliente de `Farmacia API` (Laravel) con **Axios**,
-**sin tokens ni inicio de sesión**.
+Aplicación para clientes creada con **React + Vite**. Consume la API Laravel `Farmacia API`
+con Axios e incluye catálogo público y flujos autenticados de compra.
 
-- **5.3**: catálogo, detalle de producto e información pública.
-- **5.7**: carrito de compras, lista de deseos con los medicamentos de la receta del médico y
-  agenda de citas, guardados temporalmente en el navegador (sesión y cookies).
+- Catálogo, detalle de productos e información de la farmacia.
+- Carrito temporal, lista de deseos, consulta de recetas y solicitudes de citas.
+- Registro e inicio de sesión con correo o Google; perfil y pedidos privados.
+- Checkout y pagos con Mercado Pago (la API valida el pago).
+- reCAPTCHA v2 para registro y creación de preferencias de pago.
 
 ## Puesta en marcha
+
+Se requiere **Node.js 20 o posterior**.
 
 1. Backend (carpeta `Farmacia API`):
    ```bash
@@ -17,16 +20,28 @@ Consume los endpoints públicos del Área del Cliente de `Farmacia API` (Laravel
    ```
 2. Cliente (esta carpeta):
    ```bash
-   npm install
+   npm ci
    npm run dev                # http://localhost:5173
    ```
 
-La URL base se configura en `.env`:
+Configura las variables en un archivo `.env` a partir de [`.env.example`](./.env.example):
 ```
 VITE_API_URL=http://localhost:8000/api/v1/client/
+VITE_GOOGLE_CLIENT_ID=
+VITE_RECAPTCHA_SITE_KEY=
 ```
 
-## Endpoints consumidos (todos sin `Authorization: Bearer`)
+Google Sign-In y reCAPTCHA necesitan sus claves públicas para estar disponibles. En producción,
+configura también estos valores en el proveedor de despliegue. La clave secreta de reCAPTCHA
+pertenece solo al backend. Consulta [GUIA_PROYECTO_FINAL.md](./GUIA_PROYECTO_FINAL.md) para
+configurar servicios y despliegue.
+
+## Endpoints consumidos
+
+El contexto de autenticación persiste la sesión localmente. Axios adjunta el token Sanctum a las
+rutas privadas y lo limpia si la API devuelve 401 para una petición autenticada.
+
+### Rutas públicas
 
 | Método del servicio            | Endpoint                                         | Uso                                    |
 |--------------------------------|--------------------------------------------------|----------------------------------------|
@@ -38,9 +53,18 @@ VITE_API_URL=http://localhost:8000/api/v1/client/
 | `getDisponibilidad(id, fecha)` 5.7 | `GET /medicos/{id}/disponibilidad?fecha=`    | Horarios libres y ocupados             |
 | `consultarReceta(folio, email)` 5.7 | `POST /recetas/consulta`                    | Medicamentos que recetó el médico      |
 
-Las rutas nuevas están en `Farmacia API/routes/api.php`, en el bloque público del prefijo `client`
-(fuera de `auth:sanctum`). Controladores: `Api/V1/Client/AgendaController.php`,
-`Api/V1/Client/RecetaPublicaController.php` y el método `lote` de `CatalogoController.php`.
+### Rutas privadas y de autenticación
+
+| Uso en el cliente | Endpoint |
+|---|---|
+| Iniciar/cerrar sesión y registrarse | `POST /login`, `POST /logout`, `POST /register` |
+| Inicio de sesión con Google | `POST /auth/google` |
+| Consultar/actualizar perfil y avatar | `GET/PATCH /perfil`, `POST/DELETE /perfil/avatar` |
+| Crear, listar, consultar y cancelar pedidos | `POST/GET /mis-registros`, `GET/DELETE /mis-registros/{id}` |
+| Crear preferencia de pago y verificar el resultado | `POST /pagos/mercadopago/preferencia`, `POST /pagos/mercadopago/confirmar` |
+
+Las rutas de catálogo, disponibilidad, recetas, autenticación, perfil y pagos deben existir en la API
+Laravel y respetar sus reglas de autenticación y CORS. El cliente no incluye ni despliega el backend.
 
 ---
 
@@ -115,20 +139,17 @@ Archivos en `src/almacen/` y `src/context/TiendaContext.jsx`:
 | Información inexistente   | Cookie ausente, dañada o de otra versión: se ignora y se borra sin romper la aplicación. Productos eliminados de la API se marcan para quitarse. |
 | Almacenamiento bloqueado  | Si `sessionStorage` no está disponible, el carrito funciona solo en memoria.                  |
 
-### Preparación para la autenticación
+### Cuenta, pedidos y pagos
 
-| Información temporal hoy            | Migración a base de datos                                         | Requiere autenticación |
-|-------------------------------------|-------------------------------------------------------------------|------------------------|
-| Carrito (`fv_carrito`)              | Tablas `carrito` y `carrito_detalle` (ya existen), ligadas a `id_usuario` | Al iniciar sesión se fusiona el carrito temporal con el guardado; pagar y generar el pedido. |
-| Lista de deseos (`fv_deseos`)       | Nueva tabla `lista_deseos (id_usuario, producto_id, origen, fecha)` | Sincronizar entre dispositivos. |
-| Recetas guardadas (`fv_recetas`)    | No se copia: con sesión iniciada se leen directo de `recetas`/`receta_detalle` del paciente (`/api/paciente/recetas`). | Ver todas las recetas sin folio ni correo; marcar productos a comprar. |
-| Solicitudes de cita (`fv_citas`)    | Se insertan en `citas` con estado `Pendiente` y `paciente_id` del usuario | Confirmar la cita, ver su estado real y cancelarla. |
+La autenticación y los datos de compra ya están implementados por separado del almacenamiento
+temporal de carrito, deseos, recetas consultadas y citas. Las rutas privadas esperan a que se valide
+la sesión con la API. Al confirmar el checkout, el backend registra el pedido y es responsable de
+revalidar precios y existencias; el estado de pago se verifica en Laravel con Mercado Pago, no con el
+parámetro de estado de la URL de regreso.
 
-Flujo previsto: **login → leer cookies/sesión → enviarlas a la API → borrar los datos temporales**.
-Como todas las acciones están centralizadas en `TiendaContext`, bastará con cambiar ahí la
-persistencia (de cookie/sesión a llamadas autenticadas) sin modificar las vistas.
+### Pruebas manuales de funcionamiento
 
-### Pruebas de funcionamiento
+Los siguientes escenarios complementan las pruebas automatizadas:
 
 | # | Prueba                                    | Pasos                                                                 | Resultado esperado |
 |---|-------------------------------------------|-----------------------------------------------------------------------|--------------------|
@@ -152,6 +173,20 @@ persistencia (de cookie/sesión a llamadas autenticadas) sin modificar las vista
 Para revisar los datos: DevTools → **Application** → *Session Storage* (`fv_carrito`) y *Cookies*
 (`fv_deseos`, `fv_recetas`, `fv_citas`).
 
+## Pruebas y compilación
+
+```bash
+npm test       # pruebas unitarias con el runner integrado de Node.js
+npm run build  # compilación de producción
+npm audit      # revisión de vulnerabilidades conocidas en dependencias
+```
+
+## Despliegue
+
+El cliente puede desplegarse en Vercel. [vercel.json](./vercel.json) reescribe las rutas de la SPA a
+`index.html`; las variables `VITE_` se deben configurar antes de compilar. Consulta
+[GUIA_PROYECTO_FINAL.md](./GUIA_PROYECTO_FINAL.md) para los pasos detallados del backend y el cliente.
+
 ---
 
 ## Estructura
@@ -162,22 +197,15 @@ src/
 │  ├─ config.js                   Claves, tiempos de permanencia y límites
 │  ├─ cookies.js                  leerCookieJson / guardarCookieJson / borrarCookie
 │  └─ sesion.js                   leerSesionJson / guardarSesionJson (sessionStorage)
-├─ context/TiendaContext.jsx      (5.7) Estado global + validaciones + avisos
+├─ almacen/auth.js                Persistencia del token y perfil
+├─ context/                       Estado global de tienda y autenticación
 ├─ api/
-│  ├─ http.js                     Instancia de Axios (baseURL desde .env, sin token)
+│  ├─ http.js                     Axios, token Sanctum e interceptor de sesión expirada
 │  ├─ clientePublicoService.js    Catálogo, detalle e información (5.3)
 │  ├─ tiendaService.js            (5.7) Lote de productos, médicos, disponibilidad, receta
-│  ├─ imagenes.js                 Mapeo de rutas de imagen de Laravel -> URL real del backend
-│  └─ errores.js                  Normaliza 404 / 422 / 429 / 500 / sin conexión
-├─ hooks/
-│  ├─ usePeticion.js              Estado { datos, cargando, error, recargar }
-│  └─ useProductosGuardados.js    (5.7) Datos actuales de los IDs guardados
-├─ components/                    Layout (menú con contadores), ProductCard, BotonDeseo,
-│                                 SelectorCantidad, Avisos, ImagenSegura, Skeletons, Spinner, Estados
-├─ views/
-│  ├─ HomeView · CatalogView · ProductDetailView · AboutView · NotFoundView
-│  ├─ CarritoView.jsx             (5.7) /carrito
-│  ├─ DeseosView.jsx              (5.7) /lista-deseos
-│  └─ CitasView.jsx               (5.7) /citas
-└─ utils/ formato.js · citas.js
+│  ├─ authService.js              Cuenta, autenticación y perfil
+│  └─ pedidosService.js           Pedidos y pagos
+├─ components/                     UI compartida, guards, Google Sign-In y reCAPTCHA
+├─ views/                          Catálogo, tienda, cuenta, pedidos y pagos
+└─ test/                           Pruebas automatizadas con node:test
 ```
